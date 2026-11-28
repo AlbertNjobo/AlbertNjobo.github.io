@@ -1,0 +1,55 @@
+name: Copy portfolio assets
+
+on:
+  workflow_dispatch:
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout this site
+        uses: actions/checkout@v4
+        with:
+          path: site
+
+      - name: Checkout portfolio source
+        uses: actions/checkout@v4
+        with:
+          repository: AlbertNjobo/lawrence-njobo-portfolio
+          path: src
+
+      - name: Copy files and rewrite site URLs
+        run: |
+          set -euo pipefail
+          find src -type f \
+            ! -path 'src/.git/*' \
+            ! -name '.env' \
+            ! -name 'CNAME' \
+            -print0 | while IFS= read -r -d '' f; do
+            rel="${f#src/}"
+            mkdir -p "site/$(dirname "$rel")"
+            cp -a "$f" "site/$rel"
+          done
+          # Rewrite absolute site URLs in text files only
+          find site -type f ! -path 'site/.git/*' ! -path 'site/.github/*' -print0 |
+          while IFS= read -r -d '' f; do
+            enc="$(file -b --mime-encoding "$f" || true)"
+            case "$enc" in
+              utf-8|us-ascii|ascii|iso-8859-1) ;;
+              *) continue ;;
+            esac
+            sed -i 's|https://lawrence-njobo.me|https://albertnjobo.github.io|g' "$f"
+            sed -i 's|lawrence-njobo.me|albertnjobo.github.io|g' "$f"
+          done
+          cd site
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes"
+            exit 0
+          fi
+          git commit -m "Add remaining portfolio assets and rewrite site URLs"
+          git push
